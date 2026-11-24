@@ -81,7 +81,7 @@ Entered manually per month (`monthly_targets`, Neon). Achievement = month-to-dat
 - **Registrations, booked and invested are period activity, not a cohort funnel.** Cohort conversion arrives with the Investors tab.
 - **Deposit/order/product filters** apply to sales, tickets invested, investors and the trend. Registrations ignore them. The Segment filter is not applied on this page yet.
 - **Needs attention** is always "right now" and ignores the filters: pending deposits, bookings open more than 3 days, payouts in flight, investments maturing in the next 14 days.
-- **Target pacing** compares month-to-date approved sales (all products, investors only) with the manual monthly target; projection = actual / days elapsed x days in month.
+- **Target pacing** compares month-to-date sales for the selected deposit statuses (default `approved`; all products, investors only) with the manual monthly target; other dashboard filters are ignored. Projection = actual / days elapsed x days in month.
 - Trend is daily up to 92 days, monthly beyond that; the compare line is aligned by position in the period.
 
 ## Command Center visuals (implemented in `src/lib/queries/home.ts`)

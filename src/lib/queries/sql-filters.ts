@@ -68,13 +68,14 @@ export interface SalesBase {
 export interface SalesBaseOptions {
   materializeFirstDeposit?: boolean;
   includeFirstDeposit?: boolean;
+  depositStatusOnly?: boolean;
   /** Omit for caller-managed FULL JOINs, avoiding misestimated nested-loop CTE rescans. */
   joinFirstDeposit?: boolean;
 }
 
 /**
- * Deposits in a Dhaka date range, joined to order, product and investor, with every dashboard filter applied.
- * `plain` = approved deposits only and no other filter (used for the monthly target).
+ * Deposits in a Dhaka date range, joined to order, product and investor. `plain` means approved deposits
+ * only; `depositStatusOnly` applies only the selected statuses, ignoring other dashboard filters.
  * Columns of `base`: dep_id, amount, payment_method, "orderId", dep_date and "userId"; `first_dep` is optional.
  */
 export function salesBase(f: Filters, r: DateRange, p: Params, plain = false, options: SalesBaseOptions = {}): SalesBase {
@@ -83,16 +84,20 @@ export function salesBase(f: Filters, r: DateRange, p: Params, plain = false, op
   const e = `${p.add(end)}::timestamp`;
   const joinFirstDeposit = options.joinFirstDeposit ?? true;
   const needsFirstDep = Boolean(
-    options.includeFirstDeposit || options.materializeFirstDeposit || (!plain && f.investorKind !== 'all'),
+    options.includeFirstDeposit ||
+      options.materializeFirstDeposit ||
+      (!plain && !options.depositStatusOnly && f.investorKind !== 'all'),
   );
   const basePreds = [`d."deletedAt" IS NULL`, `d."date" >= ${s}`, `d."date" < ${e}`];
   if (plain) {
     basePreds.push(`d.status = 'approved'`);
   } else {
     basePreds.push(`d.status IN (${f.depositStatus.map((value) => p.add(value)).join(', ')})`);
-    if (f.paymentMethod.length) basePreds.push(`d."paymentMethod" IN (${f.paymentMethod.map((value) => p.add(value)).join(', ')})`);
-    if (f.excludeReinvest) basePreds.push(`d."paymentMethod" <> 'reinvest'`);
-    basePreds.push(...productPredicates(f, p));
+    if (!options.depositStatusOnly) {
+      if (f.paymentMethod.length) basePreds.push(`d."paymentMethod" IN (${f.paymentMethod.map((value) => p.add(value)).join(', ')})`);
+      if (f.excludeReinvest) basePreds.push(`d."paymentMethod" <> 'reinvest'`);
+      basePreds.push(...productPredicates(f, p));
+    }
   }
 
   const rawBase = `SELECT d.id AS dep_id, d.amount, d."paymentMethod"::text AS payment_method, d."orderId", d."date" AS dep_date, o."userId", o."productId"
@@ -110,9 +115,9 @@ base AS (SELECT * FROM raw_base)`;
   } else if (!needsFirstDep) {
     cte = `base AS (${rawBase})`;
   } else {
-    const investorKindPred = !plain && f.investorKind === 'new'
+    const investorKindPred = !options.depositStatusOnly && !plain && f.investorKind === 'new'
       ? `first_dep >= ${s} AND first_dep < ${e}`
-      : !plain && f.investorKind === 'old'
+      : !options.depositStatusOnly && !plain && f.investorKind === 'old'
         ? `first_dep < ${s}`
         : '';
     cte = `raw_base AS MATERIALIZED (${rawBase}),

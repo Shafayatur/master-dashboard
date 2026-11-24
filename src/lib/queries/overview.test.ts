@@ -128,9 +128,17 @@ describe('targetPacing', () => {
     expect(t?.projected).toBeCloseTo(117800);
     expect(t?.requiredPerDay).toBeCloseTo(62000 / 21);
   });
-  it('ignores the dashboard filters (the target is for total sales)', async () => {
-    const t = await targetPacing(q, async () => 100000, filters('ik=new&pm=cash'), '2026-10-10');
-    expect(t?.actual).toBe(38000);
+  it('applies the deposit-status filter but ignores other dashboard filters', async () => {
+    const selectedStatuses = await targetPacing(
+      q,
+      async () => 100000,
+      filters('ds=approved,pending&ik=new&pm=cash'),
+      '2026-10-10',
+    );
+    expect(selectedStatuses?.actual).toBe(41000);
+
+    const pendingOnly = await targetPacing(q, async () => 100000, filters('ds=pending'), '2026-10-10');
+    expect(pendingOnly?.actual).toBe(3000);
   });
 });
 

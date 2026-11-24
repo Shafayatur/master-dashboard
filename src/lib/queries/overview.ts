@@ -234,7 +234,7 @@ export async function targetPacing(
   const refDay = f.range.to < today ? f.range.to : today;
   const month = startOfMonth(refDay);
   const p = new Params();
-  const b = salesBase(f, { from: month, to: refDay }, p, true);
+  const b = salesBase(f, { from: month, to: refDay }, p, false, { depositStatusOnly: true });
   const [target, rows] = await Promise.all([
     getTarget(month),
     q(`WITH ${b.cte} SELECT COALESCE(SUM(amount), 0)::float8 AS sales FROM base`, p.values),
