@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronDown, FileText } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { formatInt, formatMoney, type MoneyUnit } from '@/lib/format/money';
@@ -129,6 +129,7 @@ function ProfileTable({
 
 export function InvestorProfileView({ p, unit, initialTaxCertificate, fiscalYears, hasDocxTemplate }: Props) {
   const [activeTab, setActiveTab] = useState<ProfileTab>('investments');
+  const [taxCertificateOpen, setTaxCertificateOpen] = useState(false);
   const [selectedFy, setSelectedFy] = useState(initialTaxCertificate?.fiscalYear ?? fiscalYears[0] ?? '');
   const [taxCert, setTaxCert] = useState<TaxCertificateData | null>(initialTaxCertificate);
   const [taxCertificateLoading, setTaxCertificateLoading] = useState(false);
@@ -187,89 +188,107 @@ export function InvestorProfileView({ p, unit, initialTaxCertificate, fiscalYear
             </div>
             <p className="mt-2 text-xs text-muted">Registered {p.registered}</p>
           </div>
-          <div className="flex gap-2">
-            <span className={`rounded-full px-2 py-1 text-xs ${p.emailVerified ? segmentStyle.active : 'bg-line text-muted'}`}>
-              Email verified
-            </span>
-            <span className={`rounded-full px-2 py-1 text-xs ${p.phoneVerified ? segmentStyle.active : 'bg-line text-muted'}`}>
-              Phone verified
-            </span>
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex gap-2">
+              <span className={`rounded-full px-2 py-1 text-xs ${p.emailVerified ? segmentStyle.active : 'bg-line text-muted'}`}>
+                Email verified
+              </span>
+              <span className={`rounded-full px-2 py-1 text-xs ${p.phoneVerified ? segmentStyle.active : 'bg-line text-muted'}`}>
+                Phone verified
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-expanded={taxCertificateOpen}
+              aria-controls="investor-tax-certificate-panel"
+              onClick={() => setTaxCertificateOpen((open) => !open)}
+              className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-medium hover:bg-line/50"
+            >
+              <FileText className="h-4 w-4" aria-hidden />
+              <span>Tax Certificate</span>
+              <ChevronDown
+                className={`h-4 w-4 transition-transform ${taxCertificateOpen ? 'rotate-180' : ''}`}
+                aria-hidden
+              />
+            </button>
           </div>
         </div>
       </section>
 
-      <section className={`${card} min-w-0`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-base font-semibold">Investor Tax Certificate</h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor="tax-certificate-fiscal-year" className="text-sm text-muted">Fiscal year</label>
-            <select
-              id="tax-certificate-fiscal-year"
-              value={selectedFy}
-              onChange={(event) => void loadTaxCertificate(event.target.value)}
-              className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
-              disabled={taxCertificateLoading || fiscalYears.length === 0}
-            >
-              {fiscalYears.map((year) => <option key={year} value={year}>FY {year}</option>)}
-            </select>
-            {taxCert && !taxCert.isReconciled && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-400">
-                <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
-                Balance check diff: Tk {balanceDiff}
-              </span>
-            )}
-            {taxCert && !taxCertificateLoading && (
-              <>
-                <a
-                  href={exportUrl('pdf')}
-                  className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white hover:opacity-90 dark:bg-emerald-600"
-                >
-                  Download PDF
-                </a>
-                {hasDocxTemplate ? (
+      {taxCertificateOpen && (
+        <section id="investor-tax-certificate-panel" className={`${card} min-w-0`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-base font-semibold">Investor Tax Certificate</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="tax-certificate-fiscal-year" className="text-sm text-muted">Fiscal year</label>
+              <select
+                id="tax-certificate-fiscal-year"
+                value={selectedFy}
+                onChange={(event) => void loadTaxCertificate(event.target.value)}
+                className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+                disabled={taxCertificateLoading || fiscalYears.length === 0}
+              >
+                {fiscalYears.map((year) => <option key={year} value={year}>FY {year}</option>)}
+              </select>
+              {taxCert && !taxCert.isReconciled && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+                  Balance check diff: Tk {balanceDiff}
+                </span>
+              )}
+              {taxCert && !taxCertificateLoading && (
+                <>
                   <a
-                    href={exportUrl('docx')}
-                    className="rounded-lg border border-line px-3 py-2 text-sm font-medium hover:bg-line/50"
+                    href={exportUrl('pdf')}
+                    className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white hover:opacity-90 dark:bg-emerald-600"
                   >
-                    Download DOCX
+                    Download PDF
                   </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    title="DOCX template unavailable"
-                    className="cursor-not-allowed rounded-lg border border-line px-3 py-2 text-sm font-medium text-muted opacity-60"
-                  >
-                    Download DOCX
-                  </button>
-                )}
-              </>
-            )}
+                  {hasDocxTemplate ? (
+                    <a
+                      href={exportUrl('docx')}
+                      className="rounded-lg border border-line px-3 py-2 text-sm font-medium hover:bg-line/50"
+                    >
+                      Download DOCX
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      title="DOCX template unavailable"
+                      className="cursor-not-allowed rounded-lg border border-line px-3 py-2 text-sm font-medium text-muted opacity-60"
+                    >
+                      Download DOCX
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
-        </div>
-        {taxCertificateLoading && <p className="mt-3 text-sm text-muted">Loading certificate preview…</p>}
-        {taxCertificateError && (
-          <p role="alert" className="mt-3 rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-400">
-            {taxCertificateError}
-          </p>
-        )}
-        {!taxCertificateLoading && !taxCertificateError && taxCert && (
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {[
-              { label: `Opening Balance (As of ${taxCert.prevFyEndDate})`, amount: taxCert.openingBalance },
-              { label: 'New Investment', amount: taxCert.totalInvestment },
-              { label: 'Principal Withdrawn', amount: taxCert.principalWithdrawn },
-              { label: 'Profit Withdrawn', amount: taxCert.profitWithdrawn },
-              { label: `Closing Balance (As of ${taxCert.fyEndDate})`, amount: taxCert.closingBalance },
-            ].map(({ label, amount }) => (
-              <div key={label} className="min-w-0 rounded-lg bg-line/40 p-3">
-                <p className="min-h-8 text-xs text-muted">{label}</p>
-                <p className="mt-1 truncate text-sm font-semibold tabular-nums">Tk {formatCertificateAmount(amount)}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+          {taxCertificateLoading && <p className="mt-3 text-sm text-muted">Loading certificate preview…</p>}
+          {taxCertificateError && (
+            <p role="alert" className="mt-3 rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-400">
+              {taxCertificateError}
+            </p>
+          )}
+          {!taxCertificateLoading && !taxCertificateError && taxCert && (
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {[
+                { label: `Opening Balance (As of ${taxCert.prevFyEndDate})`, amount: taxCert.openingBalance },
+                { label: 'New Investment', amount: taxCert.totalInvestment },
+                { label: 'Principal Withdrawn', amount: taxCert.principalWithdrawn },
+                { label: 'Profit Withdrawn', amount: taxCert.profitWithdrawn },
+                { label: `Closing Balance (As of ${taxCert.fyEndDate})`, amount: taxCert.closingBalance },
+              ].map(({ label, amount }) => (
+                <div key={label} className="min-w-0 rounded-lg bg-line/40 p-3">
+                  <p className="min-h-8 text-xs text-muted">{label}</p>
+                  <p className="mt-1 truncate text-sm font-semibold tabular-nums">Tk {formatCertificateAmount(amount)}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Kpi

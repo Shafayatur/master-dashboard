@@ -34,5 +34,6 @@ describe('tax certificate document generators', () => {
     const output = await buildTaxCertificatePdf(certificate);
     const generated = await PDFDocument.load(output);
     expect(generated.getPageCount()).toBe(1);
+    expect(generated.getPage(0).getSize()).toEqual({ width: 596, height: 842 });
   });
 });

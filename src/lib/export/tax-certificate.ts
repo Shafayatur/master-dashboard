@@ -3,7 +3,22 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import Docxtemplater from 'docxtemplater';
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
+import {
+  PDFDocument,
+  rgb,
+  StandardFonts,
+  beginText,
+  endText,
+  setCharacterSpacing,
+  setFillingRgbColor,
+  setFontAndSize,
+  setTextMatrix,
+  showText,
+  type PDFFont,
+  type PDFDocument as PdfDocument,
+  type PDFImage,
+  type PDFPage,
+} from 'pdf-lib';
 import PizZip from 'pizzip';
 import { formatCertificateAmount, type TaxCertificateData } from '@/lib/tax/fiscal-year';
 
@@ -87,12 +102,13 @@ function drawRichParagraph(
   width: number,
   size: number,
   lineHeight: number,
+  color = rgb(0, 0, 0),
 ): number {
   const lines = wrapRichText(parts, width, size);
   for (const line of lines) {
     let cursor = x;
     for (const part of line) {
-      page.drawText(part.text, { x: cursor, y, size, font: part.font, color: rgb(0.13, 0.17, 0.15) });
+      page.drawText(part.text, { x: cursor, y, size, font: part.font, color });
       cursor += part.font.widthOfTextAtSize(part.text, size);
     }
     y -= lineHeight;
@@ -100,164 +116,211 @@ function drawRichParagraph(
   return y;
 }
 
-function contain(image: PDFImage, maxWidth: number, maxHeight: number): { width: number; height: number } {
-  const scale = Math.min(maxWidth / image.width, maxHeight / image.height);
-  return { width: image.width * scale, height: image.height * scale };
+const TAX_MEDIA_PATHS = {
+  watermark: 'word/media/image1.png',
+  seal: 'word/media/image2.png',
+  signature: 'word/media/image3.png',
+  logo: 'word/media/image4.png',
+} as const;
+
+type TaxImageName = keyof typeof TAX_MEDIA_PATHS;
+
+async function loadTaxImageArchive(): Promise<PizZip | null> {
+  if (!existsSync(TAX_TEMPLATE_PATH)) return null;
+  try {
+    return new PizZip(await readFile(TAX_TEMPLATE_PATH));
+  } catch (error) {
+    console.warn('[tax-certificate] could not read images from the DOCX template:', (error as Error).message);
+    return null;
+  }
 }
 
-async function optionalPng(pdf: PDFDocument, name: string): Promise<PDFImage | null> {
-  const file = path.join(TEMPLATE_DIR, 'tax-assets', `${name}.png`);
-  if (!existsSync(file)) return null;
+async function optionalPng(pdf: PdfDocument, archive: PizZip | null, name: TaxImageName): Promise<PDFImage | null> {
+  const embedded = archive?.file(TAX_MEDIA_PATHS[name]);
+  const fallbackPath = path.join(TEMPLATE_DIR, 'tax-assets', `${name}.png`);
+  if (embedded) {
+    try {
+      return await pdf.embedPng(embedded.asUint8Array());
+    } catch (error) {
+      console.warn(`[tax-certificate] could not embed DOCX ${name}.png:`, (error as Error).message);
+    }
+  }
+  if (!existsSync(fallbackPath)) return null;
   try {
-    return await pdf.embedPng(await readFile(file));
+    return await pdf.embedPng(await readFile(fallbackPath));
   } catch (error) {
-    console.warn(`[tax-certificate] could not embed ${name}.png:`, (error as Error).message);
+    console.warn(`[tax-certificate] could not embed fallback ${name}.png:`, (error as Error).message);
     return null;
   }
 }
 
 export async function buildTaxCertificatePdf(data: TaxCertificateData): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  const page = pdf.addPage([595.28, 841.89]);
+  const page = pdf.addPage([596, 842]);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const green = rgb(0.0431, 0.3373, 0.2235);
-  const dark = rgb(0.13, 0.17, 0.15);
-  const muted = rgb(0.38, 0.42, 0.4);
-  const logo = await optionalPng(pdf, 'logo');
-  const watermark = await optionalPng(pdf, 'watermark');
-  const signature = await optionalPng(pdf, 'signature');
-  const seal = await optionalPng(pdf, 'seal');
+  const black = rgb(0, 0, 0);
+  const white = rgb(1, 1, 1);
+  const green = rgb(6 / 255, 72 / 255, 35 / 255);
+  const gray = rgb(204 / 255, 204 / 255, 204 / 255);
+  const border = rgb(221 / 255, 221 / 255, 221 / 255);
+  const archive = await loadTaxImageArchive();
+  const watermark = await optionalPng(pdf, archive, 'watermark');
+  const seal = await optionalPng(pdf, archive, 'seal');
+  const signature = await optionalPng(pdf, archive, 'signature');
+  const logo = await optionalPng(pdf, archive, 'logo');
 
   if (watermark) {
-    const size = contain(watermark, 330, 400);
     page.drawImage(watermark, {
-      x: (595.28 - size.width) / 2,
-      y: 235,
-      ...size,
-      opacity: 0.08,
+      x: 0,
+      y: 0,
+      width: 331.05,
+      height: 402.1,
+      opacity: 1,
     });
   }
 
   if (logo) {
-    const size = contain(logo, 195, 64);
-    page.drawImage(logo, { x: 48, y: 766, ...size });
+    page.drawImage(logo, { x: 82.75, y: 734.88, width: 151.74, height: 42.12 });
   } else {
-    page.drawText('WeGro', { x: 48, y: 794, size: 25, font: bold, color: green });
+    page.drawText('WeGro', { x: 82.75, y: 744, size: 25, font: bold, color: green });
   }
 
-  page.drawRectangle({ x: 331, y: 736, width: 216, height: 94, color: green });
-  const contacts = [
-    'Head Office: House 42, Road 1, Block A,',
-    'Niketon, Gulshan, Dhaka, Bangladesh',
-    'Phone: 01722001058',
-    'info@wegro.global',
-    'www.wegro.global',
-  ];
-  contacts.forEach((text, index) => {
-    page.drawText(text, { x: 343, y: 809 - index * 15, size: index === 0 ? 8.5 : 8.2, font: regular, color: rgb(1, 1, 1) });
+  page.drawRectangle({ x: 281.52, y: 699.15, width: 279.75, height: 103.85, color: green });
+  const dividerX = 281.52 + 139.37;
+  page.drawLine({
+    start: { x: dividerX, y: 791.75 },
+    end: { x: dividerX, y: 722.31 },
+    thickness: 0.85,
+    color: gray,
   });
+  page.drawText('Head Office:', { x: 307.77, y: 780.5, size: 9, font: bold, color: white });
+  [
+    ['House 42, Road 1,', 767],
+    ['Block A, Niketon,', 753.5],
+    ['Gulshan, Dhaka,', 740],
+    ['Bangladesh', 726.5],
+  ].forEach(([text, y]) => {
+    page.drawText(String(text), { x: 307.77, y: Number(y), size: 9, font: regular, color: white });
+  });
+  page.drawText('Phone: 01722001058', { x: 307.77, y: 713, size: 9, font: bold, color: white });
+  page.drawText('info@wegro.global', { x: 454.13, y: 752.5, size: 9, font: regular, color: white });
+  page.drawText('www.wegro.global', { x: 454.13, y: 713, size: 9, font: regular, color: white });
 
   const title = 'TO WHOM IT MAY CONCERN';
-  page.drawText(title, {
-    x: (595.28 - bold.widthOfTextAtSize(title, 17)) / 2,
-    y: 687,
-    size: 17,
-    font: bold,
-    color: dark,
-  });
+  const titleSize = 11.5;
+  const titleSpacing = 1.65;
+  const titleWidth = bold.widthOfTextAtSize(title, titleSize) + (title.length - 1) * titleSpacing;
+  const titleX = (596 - titleWidth) / 2;
+  page.setFont(bold);
+  page.pushOperators(
+    setFillingRgbColor(0, 0, 0),
+    beginText(),
+    setCharacterSpacing(titleSpacing),
+    setFontAndSize(bold.name, titleSize),
+    setTextMatrix(1, 0, 0, 1, titleX, 657),
+    showText(bold.encodeText(title)),
+    setCharacterSpacing(0),
+    endText(),
+  );
+
   const dateText = `Date: ${data.certificateDate}`;
   page.drawText(dateText, {
-    x: 547 - regular.widthOfTextAtSize(dateText, 10),
-    y: 661,
-    size: 10,
+    x: 547.1 - regular.widthOfTextAtSize(dateText, 10.5),
+    y: 621,
+    size: 10.5,
     font: regular,
-    color: muted,
+    color: black,
   });
 
-  let bodyY = drawRichParagraph(
+  const bodyY = drawRichParagraph(
     page,
     [
       { text: 'This is to certify that ', font: regular },
       { text: data.investorName || 'Investor', font: bold },
-      { text: ', bearing National ID (NID) No. ', font: regular },
+      { text: ' bearing NID ', font: regular },
       { text: data.nidNumber || 'N/A', font: bold },
-      { text: ', has invested in WeGro Technologies Limited during the fiscal year ', font: regular },
+      { text: ' has funded in various agricultural products through WeGro Technologies Limited and the funding summary for the fiscal year ', font: regular },
       { text: data.fiscalYear, font: bold },
-      { text: '. The summary of investment and returns for the said fiscal year is as follows:', font: regular },
+      { text: ` (${data.fyStartDate} to ${data.fyEndDate}) are as follows:`, font: regular },
     ],
-    48,
-    632,
-    499,
-    10.5,
-    16,
+    49,
+    581,
+    498,
+    11.4,
+    18.2,
+    black,
   );
-  bodyY -= 13;
-
-  const tableX = 48;
-  const tableWidth = 499;
-  const amountColumnX = 390;
-  const headerHeight = 32;
-  const rowHeight = 39;
-  const headerY = bodyY - headerHeight;
-  page.drawRectangle({ x: tableX, y: headerY, width: tableWidth, height: headerHeight, color: green });
-  page.drawText('Details', { x: tableX + 14, y: headerY + 11, size: 10.5, font: bold, color: rgb(1, 1, 1) });
-  const amountHeading = 'Amount (Tk.)';
-  page.drawText(amountHeading, {
-    x: tableX + tableWidth - 14 - bold.widthOfTextAtSize(amountHeading, 10.5),
-    y: headerY + 11,
-    size: 10.5,
-    font: bold,
-    color: rgb(1, 1, 1),
-  });
+  const tableX = 55.15;
+  const col1W = 397.45;
+  const col2W = 99;
+  const headerH = 24.5;
+  const rowH = 28.35;
+  const tableTop = bodyY - 12;
+  const tableBottom = tableTop - headerH - rowH * 5;
+  const tableRight = tableX + col1W + col2W;
 
   const summaryRows = [
-    [`Opening Balance (As of ${data.prevFyEndDate})`, data.openingBalance],
-    ['New Investment', data.totalInvestment],
-    ['Principal Withdrawn', data.principalWithdrawn],
-    ['Profit Withdrawn', data.profitWithdrawn],
-    [`Closing Balance (As of ${data.fyEndDate})`, data.closingBalance],
+    [`Balance with WeGro Technologies Limited as of ${data.prevFyEndDate}`, data.openingBalance],
+    [`Total investment during the fiscal year ${data.fiscalYear}`, data.totalInvestment],
+    [`Principal Amount withdrawn during the fiscal year ${data.fiscalYear}`, data.principalWithdrawn],
+    [`Profit Amount withdrawn during the fiscal year ${data.fiscalYear}`, data.profitWithdrawn],
+    [`Balance with WeGro Technologies Limited as of ${data.fyEndDate}`, data.closingBalance],
   ];
+
+  const headerBaseline = tableTop - (headerH + 11.5) / 2 + 2.5;
+  const detailsHeading = 'Details';
+  const amountHeading = 'Amount (Tk.)';
+  page.drawText(detailsHeading, {
+    x: tableX + (col1W - regular.widthOfTextAtSize(detailsHeading, 11.5)) / 2,
+    y: headerBaseline,
+    size: 11.5,
+    font: regular,
+    color: black,
+  });
+  page.drawText(amountHeading, {
+    x: tableX + col1W + (col2W - regular.widthOfTextAtSize(amountHeading, 11.5)) / 2,
+    y: headerBaseline,
+    size: 11.5,
+    font: regular,
+    color: black,
+  });
+
   summaryRows.forEach(([label, amount], index) => {
-    const y = headerY - (index + 1) * rowHeight;
-    page.drawRectangle({
-      x: tableX,
-      y,
-      width: tableWidth,
-      height: rowHeight,
-      borderColor: rgb(0.68, 0.73, 0.7),
-      borderWidth: 0.7,
-      color: index % 2 === 0 ? rgb(1, 1, 1) : rgb(0.97, 0.98, 0.97),
-    });
-    page.drawLine({
-      start: { x: amountColumnX, y },
-      end: { x: amountColumnX, y: y + rowHeight },
-      color: rgb(0.68, 0.73, 0.7),
-      thickness: 0.7,
-    });
-    page.drawText(String(label), { x: tableX + 14, y: y + 13, size: 9.5, font: regular, color: dark });
+    const rowTop = tableTop - headerH - index * rowH;
+    const y = rowTop - rowH + (rowH - 11.5) / 2 + 2.5;
+    page.drawText(String(label), { x: tableX + 12, y, size: 11.5, font: regular, color: black });
     const amountText = formatCertificateAmount(Number(amount));
     page.drawText(amountText, {
-      x: tableX + tableWidth - 14 - regular.widthOfTextAtSize(amountText, 10),
-      y: y + 13,
-      size: 10,
+      x: tableRight - 14 - regular.widthOfTextAtSize(amountText, 11.5),
+      y,
+      size: 11.5,
       font: regular,
-      color: dark,
+      color: black,
     });
   });
 
-  const signatureImageSize = signature ? contain(signature, 132, 48) : null;
-  if (signature && signatureImageSize) {
-    page.drawImage(signature, { x: 51, y: 104, ...signatureImageSize });
-  }
   if (seal) {
-    const sealSize = contain(seal, 62, 62);
-    page.drawImage(seal, { x: 213, y: 85, ...sealSize });
+    page.drawImage(seal, { x: 124.02, y: 123.6, width: 165, height: 166.89 });
   }
-  page.drawLine({ start: { x: 48, y: 82 }, end: { x: 223, y: 82 }, color: muted, thickness: 0.8 });
-  page.drawText('Md. Mahmudur Rahman', { x: 48, y: 65, size: 10, font: bold, color: dark });
-  page.drawText('Managing Director', { x: 48, y: 51, size: 9, font: regular, color: dark });
-  page.drawText('WeGro Technologies Limited', { x: 48, y: 38, size: 9, font: regular, color: dark });
+  if (signature) {
+    page.drawImage(signature, { x: 49.02, y: 208.76, width: 112.5, height: 55.29 });
+  }
+  page.drawText('Md. Mahmudur Rahman', { x: 49, y: 186.5, size: 11.5, font: bold, color: black });
+  page.drawText('Managing Director', { x: 49, y: 170.5, size: 11.5, font: regular, color: black });
+  page.drawText('WeGro Technologies Limited', { x: 49, y: 154.5, size: 11.5, font: regular, color: black });
+
+  const horizontalBoundaries = [
+    tableTop,
+    tableTop - headerH,
+    ...Array.from({ length: 5 }, (_, index) => tableTop - headerH - rowH * (index + 1)),
+  ];
+  horizontalBoundaries.forEach((y) => {
+    page.drawLine({ start: { x: tableX, y }, end: { x: tableRight, y }, color: border, thickness: 0.75 });
+  });
+  [tableX, tableX + col1W, tableRight].forEach((x) => {
+    page.drawLine({ start: { x, y: tableTop }, end: { x, y: tableBottom }, color: border, thickness: 0.75 });
+  });
 
   return pdf.save();
 }
