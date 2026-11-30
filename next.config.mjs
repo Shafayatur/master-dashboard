@@ -12,6 +12,11 @@ const nextConfig = {
   poweredByHeader: false,
   // pg uses native Node APIs; keep it out of the bundler
   serverExternalPackages: ['pg', 'exceljs'],
+  outputFileTracingIncludes: {
+    '/api/export/tax-certificate': ['./templates/**/*'],
+    '/api/investors/[id]/tax-certificate': ['./templates/**/*'],
+    '/investors/[id]': ['./templates/**/*'],
+  },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },

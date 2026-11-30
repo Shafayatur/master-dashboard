@@ -1,15 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle, ArrowLeft } from 'lucide-react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { formatInt, formatMoney, type MoneyUnit } from '@/lib/format/money';
 import type { InvestorProfile } from '@/lib/queries/investor-profile';
+import { formatCertificateAmount, type TaxCertificateData } from '@/lib/tax/fiscal-year';
 
 interface Props {
   p: InvestorProfile;
   unit: MoneyUnit;
+  initialTaxCertificate: TaxCertificateData | null;
+  fiscalYears: string[];
+  hasDocxTemplate: boolean;
 }
 
 const card = 'rounded-xl border border-line bg-surface p-4';
@@ -123,13 +127,42 @@ function ProfileTable({
   );
 }
 
-export function InvestorProfileView({ p, unit }: Props) {
+export function InvestorProfileView({ p, unit, initialTaxCertificate, fiscalYears, hasDocxTemplate }: Props) {
   const [activeTab, setActiveTab] = useState<ProfileTab>('investments');
+  const [selectedFy, setSelectedFy] = useState(initialTaxCertificate?.fiscalYear ?? fiscalYears[0] ?? '');
+  const [taxCert, setTaxCert] = useState<TaxCertificateData | null>(initialTaxCertificate);
+  const [taxCertificateLoading, setTaxCertificateLoading] = useState(false);
+  const [taxCertificateError, setTaxCertificateError] = useState<string | null>(null);
+  const requestId = useRef(0);
   const nextMaturity = p.nextMaturity;
   const daysDescription = nextMaturity
     ? nextMaturity.daysLeft < 0
       ? `${Math.abs(nextMaturity.daysLeft)} days overdue`
       : `${nextMaturity.daysLeft} days`
+    : '';
+  const loadTaxCertificate = async (fiscalYear: string) => {
+    setSelectedFy(fiscalYear);
+    setTaxCert(null);
+    setTaxCertificateError(null);
+    setTaxCertificateLoading(true);
+    const request = ++requestId.current;
+    try {
+      const response = await fetch(`/api/investors/${p.userId}/tax-certificate?fy=${encodeURIComponent(fiscalYear)}`);
+      if (!response.ok) throw new Error(`Certificate preview unavailable (${response.status}).`);
+      const result = await response.json() as { certificate: TaxCertificateData | null };
+      if (request === requestId.current) setTaxCert(result.certificate);
+    } catch (error) {
+      if (request === requestId.current) {
+        setTaxCertificateError(error instanceof Error ? error.message : 'Certificate preview unavailable.');
+      }
+    } finally {
+      if (request === requestId.current) setTaxCertificateLoading(false);
+    }
+  };
+  const exportUrl = (fmt: 'pdf' | 'docx') =>
+    `/api/export/tax-certificate?id=${p.userId}&fy=${encodeURIComponent(selectedFy)}&fmt=${fmt}`;
+  const balanceDiff = taxCert
+    ? new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(taxCert.checkShouldBe0)
     : '';
 
   return (
@@ -163,6 +196,79 @@ export function InvestorProfileView({ p, unit }: Props) {
             </span>
           </div>
         </div>
+      </section>
+
+      <section className={`${card} min-w-0`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-base font-semibold">Investor Tax Certificate</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="tax-certificate-fiscal-year" className="text-sm text-muted">Fiscal year</label>
+            <select
+              id="tax-certificate-fiscal-year"
+              value={selectedFy}
+              onChange={(event) => void loadTaxCertificate(event.target.value)}
+              className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+              disabled={taxCertificateLoading || fiscalYears.length === 0}
+            >
+              {fiscalYears.map((year) => <option key={year} value={year}>FY {year}</option>)}
+            </select>
+            {taxCert && !taxCert.isReconciled && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+                Balance check diff: Tk {balanceDiff}
+              </span>
+            )}
+            {taxCert && !taxCertificateLoading && (
+              <>
+                <a
+                  href={exportUrl('pdf')}
+                  className="rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white hover:opacity-90 dark:bg-emerald-600"
+                >
+                  Download PDF
+                </a>
+                {hasDocxTemplate ? (
+                  <a
+                    href={exportUrl('docx')}
+                    className="rounded-lg border border-line px-3 py-2 text-sm font-medium hover:bg-line/50"
+                  >
+                    Download DOCX
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    title="DOCX template unavailable"
+                    className="cursor-not-allowed rounded-lg border border-line px-3 py-2 text-sm font-medium text-muted opacity-60"
+                  >
+                    Download DOCX
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        {taxCertificateLoading && <p className="mt-3 text-sm text-muted">Loading certificate preview…</p>}
+        {taxCertificateError && (
+          <p role="alert" className="mt-3 rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-400">
+            {taxCertificateError}
+          </p>
+        )}
+        {!taxCertificateLoading && !taxCertificateError && taxCert && (
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {[
+              { label: `Opening Balance (As of ${taxCert.prevFyEndDate})`, amount: taxCert.openingBalance },
+              { label: 'New Investment', amount: taxCert.totalInvestment },
+              { label: 'Principal Withdrawn', amount: taxCert.principalWithdrawn },
+              { label: 'Profit Withdrawn', amount: taxCert.profitWithdrawn },
+              { label: `Closing Balance (As of ${taxCert.fyEndDate})`, amount: taxCert.closingBalance },
+            ].map(({ label, amount }) => (
+              <div key={label} className="min-w-0 rounded-lg bg-line/40 p-3">
+                <p className="min-h-8 text-xs text-muted">{label}</p>
+                <p className="mt-1 truncate text-sm font-semibold tabular-nums">Tk {formatCertificateAmount(amount)}</p>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
