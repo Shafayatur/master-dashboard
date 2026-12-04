@@ -20,8 +20,8 @@
     "clsx": "^2.1.1",
     "docxtemplater": "^3.71.1",
     "exceljs": "^4.4.0",
-    "geist": "^1.9.1",
-    "lucide-react": "^1.69.0",
+    "geist": "^1.9.2",
+    "lucide-react": "^1.82.0",
     "next": "^16.4.5",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
@@ -29,23 +29,23 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
-    "tailwind-merge": "^3.7.0",
+    "tailwind-merge": "^3.7.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.15",
-    "@types/node": "^22.20.5",
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/node": "^22.20.7",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.6.2",
-    "dotenv": "^18.0.9",
+    "autoprefixer": "^10.7.1",
+    "dotenv": "^18.0.10",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.5",
-    "postcss": "^8.5.32",
+    "postcss": "^8.5.34",
     "tailwindcss": "^3.4.19",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }
